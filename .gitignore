@@ -7,3 +7,5 @@ next.txt
 a.txt
 a.php
 photos
+vendor/
+composer.lock
