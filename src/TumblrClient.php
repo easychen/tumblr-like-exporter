@@ -11,8 +11,13 @@ use RuntimeException;
 
 final class TumblrClient
 {
-    private const USER_AGENT = 'TumblrLikeExporter/2.0 (+https://github.com/easychen/tumblr-like-exporter)';
-    private const LIKES_ENDPOINT = 'https://api.tumblr.com/v2/user/likes';
+    private const USER_AGENT = 'Mozilla/5.0';
+    private const LIKES_ENDPOINT = 'https://www.tumblr.com/api/v2/user/likes';
+
+    /**
+     * @var array<string, string>
+     */
+    private array $defaultHeaders;
 
     private ClientInterface $httpClient;
     private string $cookie;
@@ -20,12 +25,17 @@ final class TumblrClient
     public function __construct(private readonly string $cookieFilePath, ?ClientInterface $httpClient = null)
     {
         $this->cookie = $this->readCookieFromFile($this->cookieFilePath);
+        $this->defaultHeaders = [
+            'User-Agent' => self::USER_AGENT,
+            'Accept' => 'application/json',
+            'Referer' => 'https://www.tumblr.com/likes',
+            'Origin' => 'https://www.tumblr.com',
+            'X-Requested-With' => 'XMLHttpRequest',
+            'Cookie' => $this->cookie,
+        ];
         $this->httpClient = $httpClient ?? new Client([
             'allow_redirects' => true,
-            'headers' => [
-                'User-Agent' => self::USER_AGENT,
-                'Cookie' => $this->cookie,
-            ],
+            'headers' => $this->defaultHeaders,
             'http_errors' => false,
             'timeout' => 30,
         ]);
@@ -59,9 +69,6 @@ final class TumblrClient
         }
 
         return $this->requestJson('GET', self::LIKES_ENDPOINT, [
-            'headers' => [
-                'Accept' => 'application/json',
-            ],
             'query' => [
                 'offset' => $offset,
             ],
@@ -89,6 +96,8 @@ final class TumblrClient
      */
     private function requestBody(string $method, string $url, array $options = []): string
     {
+        $options = $this->mergeDefaultHeaders($options);
+
         try {
             $response = $this->httpClient->request($method, $url, $options);
         } catch (GuzzleException $exception) {
@@ -96,11 +105,50 @@ final class TumblrClient
         }
 
         $statusCode = $response->getStatusCode();
-        if ($statusCode >= 400) {
+        $body = (string) $response->getBody();
+
+        if ($statusCode !== 200) {
+            $this->logUnexpectedResponse($url, $statusCode, $body);
             throw new RuntimeException(sprintf('Tumblr returned HTTP %d for "%s".', $statusCode, $url));
         }
 
-        return (string) $response->getBody();
+        return $body;
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     * @return array<string, mixed>
+     */
+    private function mergeDefaultHeaders(array $options): array
+    {
+        $headers = $options['headers'] ?? [];
+        if (!is_array($headers)) {
+            $headers = [];
+        }
+
+        $options['headers'] = array_merge($this->defaultHeaders, $headers);
+
+        return $options;
+    }
+
+    private function logUnexpectedResponse(string $url, int $statusCode, string $body): void
+    {
+        $normalizedBody = trim($body);
+        if ($normalizedBody === '') {
+            $normalizedBody = '[empty response body]';
+        }
+
+        fwrite(
+            STDERR,
+            sprintf(
+                "[debug] Tumblr returned HTTP %d for \"%s\" with body:%s%s%s",
+                $statusCode,
+                $url,
+                PHP_EOL,
+                $normalizedBody,
+                PHP_EOL,
+            )
+        );
     }
 
     private function readCookieFromFile(string $cookieFilePath): string
