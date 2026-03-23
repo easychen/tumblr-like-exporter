@@ -1,6 +1,6 @@
 # Tumblr Like Exporter
 
-CLI moderno em PHP puro para exportar likes do Tumblr via API com Guzzle, sem `robo.phar` e sem dependência do Robo.
+CLI moderno em PHP puro para exportar likes do Tumblr via API com Guzzle, usando cookie de sessão do navegador em vez de OAuth, sem `robo.phar` e sem dependência do Robo.
 
 [中文说明](README_CN.MD)
 
@@ -67,6 +67,7 @@ php index.php save2txt
 ## Arquivos gerados
 
 - `storage/data.json`: dados exportados da API de likes, com metadados de paginação
+- Em respostas HTTP diferentes de `200`, o cliente escreve o corpo retornado em stderr para depuração básica
 - `images.json`: lista consolidada de URLs de mídia encontradas nos likes exportados
 - `images.txt`: exportação em texto simples
 - `storage/images/`: diretório das imagens baixadas a partir de `storage/data.json`
