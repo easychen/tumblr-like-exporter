@@ -37,16 +37,7 @@ try {
     ensureGuzzleIsInstalled();
 
     $cookiePath = $projectRoot . '/cookie.txt';
-    if (!is_file($cookiePath)) {
-        throw new RuntimeException("Missing cookie.txt. Create it with your Tumblr session cookie before running commands.");
-    }
-
-    $cookie = trim((string) file_get_contents($cookiePath));
-    if ($cookie === '') {
-        throw new RuntimeException('cookie.txt is empty.');
-    }
-
-    $client = new TumblrClient($cookie);
+    $client = new TumblrClient($cookiePath);
     $exportService = new ExportService($client, $projectRoot);
     $downloadService = new DownloadService($client, $projectRoot);
 
@@ -73,22 +64,25 @@ function ensureGuzzleIsInstalled(): void
  */
 function runExport(ExportService $exportService, array $arguments): void
 {
-    $includeVideos = in_array('video', $arguments, true) || in_array('--video', $arguments, true);
     $resume = in_array('--resume', $arguments, true);
-    $blog = extractOptionValue($arguments, '--blog');
+    $offsetOption = extractOptionValue($arguments, '--offset');
 
     if ($resume) {
-        $startUrl = $exportService->getResumeUrl();
-        if ($startUrl === null) {
-            throw new RuntimeException('No next.txt file found to resume from.');
+        $offset = $exportService->getResumeOffset();
+        if ($offset === null) {
+            throw new RuntimeException('No resumable offset found in storage/data.json.');
         }
-    } elseif ($blog !== null && $blog !== '') {
-        $startUrl = buildBlogUrl($blog);
+    } elseif ($offsetOption !== null && $offsetOption !== '') {
+        if (!is_numeric($offsetOption)) {
+            throw new InvalidArgumentException('The --offset value must be numeric.');
+        }
+
+        $offset = (int) $offsetOption;
     } else {
-        $startUrl = 'https://www.tumblr.com/likes';
+        $offset = 0;
     }
 
-    $exportService->export($startUrl, $includeVideos);
+    $exportService->export($offset);
 }
 
 /**
@@ -109,37 +103,22 @@ function extractOptionValue(array $arguments, string $option): ?string
     return null;
 }
 
-function buildBlogUrl(string $blog): string
-{
-    $blog = trim($blog);
-    if ($blog === '') {
-        throw new InvalidArgumentException('The blog name cannot be empty.');
-    }
-
-    if (str_starts_with($blog, 'http://') || str_starts_with($blog, 'https://')) {
-        return $blog;
-    }
-
-    return 'https://www.tumblr.com/liked/by/' . strtolower($blog);
-}
-
 function printHelp(): void
 {
     $help = <<<'TXT'
 Tumblr Like Exporter
 
 Usage:
-  php index.php export [video] [--blog=<name-or-url>] [--resume]
+  php index.php export [--offset=<number>] [--resume]
   php index.php download
   php index.php save2txt
   php index.php help
 
 Commands:
-  export     Export image URLs from your likes or a specific blog.
-             Add "video" or --video to include video sources.
-             Add --blog=<name> to export likes from a public Tumblr user.
-             Add --resume to continue from next.txt.
-  download   Download files listed in images.json into ./photos.
+  export     Export likes data from Tumblr's API into storage/data.json.
+             Add --offset=<number> to start from a specific API offset.
+             Add --resume to continue from the next saved offset.
+  download   Download images from storage/data.json into storage/images/.
   save2txt   Export images.json to images.txt.
   help       Show this help message.
 TXT;

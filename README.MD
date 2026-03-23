@@ -1,6 +1,6 @@
 # Tumblr Like Exporter
 
-CLI moderno em PHP puro para exportar imagens e vídeos curtidos no Tumblr, sem `robo.phar` e sem dependência do Robo.
+CLI moderno em PHP puro para exportar likes do Tumblr via API com Guzzle, sem `robo.phar` e sem dependência do Robo.
 
 [中文说明](README_CN.MD)
 
@@ -40,16 +40,10 @@ Crie um arquivo `cookie.txt` na raiz do projeto com o valor completo do cookie d
 php index.php export
 ```
 
-### Exportar likes de outro blog público
+### Exportar a partir de um offset específico
 
 ```bash
-php index.php export --blog=nome-do-blog
-```
-
-Você também pode informar uma URL completa:
-
-```bash
-php index.php export --blog=https://www.tumblr.com/blog/one-of-your-blog-name
+php index.php export --offset=40
 ```
 
 ### Continuar uma coleta interrompida
@@ -58,13 +52,7 @@ php index.php export --blog=https://www.tumblr.com/blog/one-of-your-blog-name
 php index.php export --resume
 ```
 
-### Incluir vídeos durante a exportação
-
-```bash
-php index.php export video
-```
-
-### Baixar arquivos exportados
+### Baixar imagens dos posts exportados
 
 ```bash
 php index.php download
@@ -78,11 +66,10 @@ php index.php save2txt
 
 ## Arquivos gerados
 
-- `images.json`: lista consolidada de URLs encontradas
-- `download.json`: fila restante de downloads
+- `storage/data.json`: dados exportados da API de likes, com metadados de paginação
+- `images.json`: lista consolidada de URLs de mídia encontradas nos likes exportados
 - `images.txt`: exportação em texto simples
-- `next.txt`: URL da próxima página para retomar a coleta
-- `photos/`: diretório de arquivos baixados
+- `storage/images/`: diretório das imagens baixadas a partir de `storage/data.json`
 
 ## Como obter o cookie
 

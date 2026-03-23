@@ -11,15 +11,19 @@ use RuntimeException;
 
 final class TumblrClient
 {
-    private ClientInterface $httpClient;
+    private const USER_AGENT = 'TumblrLikeExporter/2.0 (+https://github.com/easychen/tumblr-like-exporter)';
+    private const LIKES_ENDPOINT = 'https://api.tumblr.com/v2/user/likes';
 
-    public function __construct(private readonly string $cookie, ?ClientInterface $httpClient = null)
+    private ClientInterface $httpClient;
+    private string $cookie;
+
+    public function __construct(private readonly string $cookieFilePath, ?ClientInterface $httpClient = null)
     {
+        $this->cookie = $this->readCookieFromFile($this->cookieFilePath);
         $this->httpClient = $httpClient ?? new Client([
             'allow_redirects' => true,
             'headers' => [
-                'User-Agent' => 'TumblrLikeExporter/2.0 (+https://github.com/easychen/tumblr-like-exporter)',
-                'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+                'User-Agent' => self::USER_AGENT,
                 'Cookie' => $this->cookie,
             ],
             'http_errors' => false,
@@ -29,7 +33,11 @@ final class TumblrClient
 
     public function fetchPage(string $url): string
     {
-        return $this->requestBody('GET', $url);
+        return $this->requestBody('GET', $url, [
+            'headers' => [
+                'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+            ],
+        ]);
     }
 
     public function downloadBinary(string $url): string
@@ -39,6 +47,41 @@ final class TumblrClient
                 'Accept' => '*/*',
             ],
         ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function getLikes(int $offset = 0): array
+    {
+        if ($offset < 0) {
+            throw new RuntimeException('The likes offset cannot be negative.');
+        }
+
+        return $this->requestJson('GET', self::LIKES_ENDPOINT, [
+            'headers' => [
+                'Accept' => 'application/json',
+            ],
+            'query' => [
+                'offset' => $offset,
+            ],
+        ]);
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     * @return array<string, mixed>
+     */
+    private function requestJson(string $method, string $url, array $options = []): array
+    {
+        $body = $this->requestBody($method, $url, $options);
+        $decoded = json_decode($body, true);
+
+        if (!is_array($decoded)) {
+            throw new RuntimeException(sprintf('Tumblr returned invalid JSON for "%s".', $url));
+        }
+
+        return $decoded;
     }
 
     /**
@@ -58,5 +101,19 @@ final class TumblrClient
         }
 
         return (string) $response->getBody();
+    }
+
+    private function readCookieFromFile(string $cookieFilePath): string
+    {
+        if (!is_file($cookieFilePath)) {
+            throw new RuntimeException(sprintf('Missing cookie file at "%s".', $cookieFilePath));
+        }
+
+        $cookie = trim((string) file_get_contents($cookieFilePath));
+        if ($cookie === '') {
+            throw new RuntimeException(sprintf('The cookie file "%s" is empty.', $cookieFilePath));
+        }
+
+        return $cookie;
     }
 }
