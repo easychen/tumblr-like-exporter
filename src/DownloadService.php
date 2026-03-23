@@ -17,88 +17,152 @@ final class DownloadService
 
     public function downloadAll(): void
     {
-        while ($this->downloadNextBatch()) {
+        $urls = $this->extractImageUrlsFromPosts($this->readStoredPosts());
+        if ($urls === []) {
+            throw new RuntimeException('No image URLs found in storage/data.json. Run the export command first.');
+        }
+
+        $imagesDir = $this->storagePath('images');
+        if (!is_dir($imagesDir)) {
+            mkdir($imagesDir, 0777, true);
+        }
+
+        foreach (array_chunk($urls, $this->batchSize) as $batchIndex => $batch) {
+            $this->printLine(sprintf('Downloading batch %d with %d images', $batchIndex + 1, count($batch)));
+
+            foreach ($batch as $url) {
+                $targetFile = $imagesDir . DIRECTORY_SEPARATOR . $this->resolveFilename($url);
+                if (is_file($targetFile)) {
+                    $this->printLine(sprintf('Skipping existing file %s', basename($targetFile)));
+                    continue;
+                }
+
+                file_put_contents($targetFile, $this->client->downloadBinary($url));
+                $this->printLine(sprintf('Downloaded %s', basename($targetFile)));
+            }
+        }
+
+        $this->printLine(sprintf('Image download finished with %d files in %s.', count($urls), $imagesDir));
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function readStoredPosts(): array
+    {
+        $path = $this->storagePath('data.json');
+        if (!is_file($path)) {
+            throw new RuntimeException('storage/data.json not found. Run the export command first.');
+        }
+
+        $decoded = json_decode((string) file_get_contents($path), true);
+        if (!is_array($decoded)) {
+            throw new RuntimeException('storage/data.json contains invalid JSON.');
+        }
+
+        $posts = $decoded['data'] ?? null;
+        if (!is_array($posts)) {
+            return [];
+        }
+
+        return array_values(array_filter($posts, static fn (mixed $post): bool => is_array($post)));
+    }
+
+    /**
+     * @param list<array<string, mixed>> $posts
+     * @return list<string>
+     */
+    private function extractImageUrlsFromPosts(array $posts): array
+    {
+        $urls = [];
+
+        foreach ($posts as $post) {
+            $this->collectImageUrls($post, $urls);
+        }
+
+        return array_values(array_unique($urls));
+    }
+
+    /**
+     * @param array<string, mixed> $node
+     * @param list<string> $urls
+     */
+    private function collectImageUrls(array $node, array &$urls): void
+    {
+        foreach ($node as $key => $value) {
+            if (is_string($value) && $this->looksLikeImageUrl($key, $value)) {
+                $urls[] = $value;
+                continue;
+            }
+
+            if (!is_array($value)) {
+                continue;
+            }
+
+            if ($this->isAssoc($value)) {
+                $this->collectImageUrls($value, $urls);
+                continue;
+            }
+
+            foreach ($value as $item) {
+                if (is_array($item)) {
+                    $this->collectImageUrls($item, $urls);
+                }
+            }
         }
     }
 
-    public function downloadNextBatch(): bool
+    private function looksLikeImageUrl(string|int $key, string $value): bool
     {
-        $queuePath = $this->path('download.json');
-        $imagesPath = $this->path('images.json');
-
-        if (!is_file($queuePath)) {
-            if (!is_file($imagesPath)) {
-                throw new RuntimeException('images.json not found. Run the export command first.');
-            }
-
-            copy($imagesPath, $queuePath);
-        }
-
-        $queue = $this->readJsonList('download.json');
-        if ($queue === []) {
-            $this->printLine('No more files to download. Remove download.json to restart.');
+        if (!str_starts_with($value, 'http://') && !str_starts_with($value, 'https://')) {
             return false;
         }
 
-        $batch = array_slice($queue, 0, $this->batchSize);
-        $remaining = array_slice($queue, $this->batchSize);
-
-        $photosDir = $this->path('photos');
-        if (!is_dir($photosDir)) {
-            mkdir($photosDir, 0777, true);
-        }
-
-        foreach ($batch as $url) {
-            $targetFile = $photosDir . DIRECTORY_SEPARATOR . $this->resolveFilename($url);
-            file_put_contents($targetFile, $this->client->downloadBinary($url));
-            $this->printLine(sprintf('Downloaded %s', basename($targetFile)));
-        }
-
-        file_put_contents($queuePath, json_encode(array_values($remaining), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
-
-        if ($remaining === []) {
-            $this->printLine('Image download finished.');
+        $normalizedKey = strtolower((string) $key);
+        if (!in_array($normalizedKey, ['url', 'media_url', 'poster'], true)) {
             return false;
         }
 
-        $this->printLine(sprintf('%d files remaining in queue.', count($remaining)));
-        return true;
+        if (preg_match('/\.(?:jpe?g|png|gif|webp|bmp|svg)(?:\?.*)?$/i', $value) === 1) {
+            return true;
+        }
+
+        return str_contains($value, 'media.tumblr.com') && !preg_match('/\.(?:mp4|mov|webm)(?:\?.*)?$/i', $value);
     }
 
     private function resolveFilename(string $url): string
     {
         $path = parse_url($url, PHP_URL_PATH);
         $basename = is_string($path) ? basename($path) : '';
+        $extension = pathinfo($basename, PATHINFO_EXTENSION);
 
-        if ($basename === '' || $basename === '.' || !str_contains($basename, '.')) {
-            return uniqid('tumblr_', true) . '.bin';
+        if ($basename === '' || $basename === '.' || $extension === '') {
+            $extension = $extension !== '' ? $extension : 'jpg';
+            $basename = sprintf('tumblr_%s.%s', sha1($url), $extension);
         }
 
-        return $basename;
+        return sprintf('%s_%s', substr(sha1($url), 0, 12), $basename);
     }
 
     /**
-     * @return list<string>
+     * @param array<mixed> $value
      */
-    private function readJsonList(string $filename): array
+    private function isAssoc(array $value): bool
     {
-        $path = $this->path($filename);
-        if (!is_file($path)) {
-            return [];
+        if ($value === []) {
+            return false;
         }
 
-        $decoded = json_decode((string) file_get_contents($path), true);
-
-        if (!is_array($decoded)) {
-            return [];
-        }
-
-        return array_values(array_filter(array_map('strval', $decoded), static fn (string $value): bool => $value !== ''));
+        return array_keys($value) !== range(0, count($value) - 1);
     }
 
-    private function path(string $filename): string
+    private function storagePath(string $filename = ''): string
     {
-        return $this->projectRoot . DIRECTORY_SEPARATOR . $filename;
+        $storageDir = $this->projectRoot . DIRECTORY_SEPARATOR . 'storage';
+
+        return $filename === ''
+            ? $storageDir
+            : $storageDir . DIRECTORY_SEPARATOR . $filename;
     }
 
     private function printLine(string $message): void
