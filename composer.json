@@ -1,0 +1,14 @@
+{
+  "name": "easychen/tumblr-like-exporter",
+  "description": "CLI tool to export and download Tumblr likes and blog media.",
+  "type": "project",
+  "require": {
+    "php": "^8.0",
+    "guzzlehttp/guzzle": "^7.9"
+  },
+  "autoload": {
+    "psr-4": {
+      "TumblrLikeExporter\\": "src/"
+    }
+  }
+}
