@@ -1,40 +1,80 @@
-# Tumblr like exporter
+# Tumblr Like Exporter
 
-![](https://ws1.sinaimg.cn/large/40dfde6fly1fxulhoywxpj20un0mm0xe.jpg)
+CLI moderno em PHP puro para exportar likes do Tumblr via API com Guzzle, usando cookie de sessão do navegador em vez de OAuth, sem `robo.phar` e sem dependência do Robo.
 
 [中文说明](README_CN.MD)
 
-## Prerequire
-- php( 5.4+ maybe , i use 7 ) cli required  ( mac build-in )
-- curl command with https ( mac build-in )
-- Double check your terminal env  whether can visit tumblr directly , esp in China 
+## Requisitos
 
-## Usage 
+- PHP 8.0+
+- Composer
+- Acesso ao Tumblr no ambiente onde o comando será executado
 
-- Enter terminal
-- Git clone this repo
-```
+## Instalação
+
+```bash
 git clone https://github.com/easychen/tumblr-like-exporter.git
+cd tumblr-like-exporter
+composer install
 ```
-- cd into it  , create cookie.txt , save your tumblr cookie to it ( see below  )
-- Run `php robo.phar export` to parse all the images
-- Run `php robo.phar download` to download them to `photos` folder under this repo when parsing finished 
-- You can download using other tools , run `php robo.phar save2txt` generate a txt image list to import
-- Star the repo if you like it 😝  
 
-It can download photos in blog 
-- Create next.txt , put the blog url in it  just like `https://www.tumblr.com/blog/one-of-YOUR-blog-name`
-- Run `php robo.phar export` , it will ask whether to download this page , just press `enter` ..  
+Crie um arquivo `cookie.txt` na raiz do projeto com o valor completo do cookie da sua sessão do Tumblr.
 
-It won't download video by default , but you can change this by run `php robo.phar export video` instead of `php robo.phar export`
+## Estrutura do projeto
 
+```text
+.
+├── index.php
+├── src/
+│   ├── DownloadService.php
+│   ├── ExportService.php
+│   └── TumblrClient.php
+└── composer.json
+```
 
-## How to find cookie 
+## Uso
 
-- Open Chrome , sign in tumblr , normally you will on `https://www.tumblr.com/dashboard`
-- Click menu on the right top , `more tools` , `developer tools` 
-![](https://ws1.sinaimg.cn/large/40dfde6fly1fxujmqc1b1j20kw0i8tb7.jpg)
+### Exportar likes da sua conta
 
-- Switch to `Network` , `dashbord` , copy all the text after `cookie:` in the line, refresh if you can't see `dashboard`
-![](https://ws1.sinaimg.cn/large/40dfde6fly1fxujh1iezkj20vi0pdae3.jpg)
+```bash
+php index.php export
+```
 
+### Exportar a partir de um offset específico
+
+```bash
+php index.php export --offset=40
+```
+
+### Continuar uma coleta interrompida
+
+```bash
+php index.php export --resume
+```
+
+### Baixar imagens dos posts exportados
+
+```bash
+php index.php download
+```
+
+### Gerar uma lista em texto
+
+```bash
+php index.php save2txt
+```
+
+## Arquivos gerados
+
+- `storage/data.json`: dados exportados da API de likes, com metadados de paginação
+- Em respostas HTTP diferentes de `200`, o cliente escreve o corpo retornado em stderr para depuração básica
+- `images.json`: lista consolidada de URLs de mídia encontradas nos likes exportados
+- `images.txt`: exportação em texto simples
+- `storage/images/`: diretório das imagens baixadas a partir de `storage/data.json`
+
+## Como obter o cookie
+
+- Abra o Tumblr logado no navegador.
+- Abra as ferramentas de desenvolvedor.
+- Na aba de rede (`Network`), copie o cabeçalho `cookie` de uma requisição autenticada.
+- Salve o conteúdo copiado em `cookie.txt`.
